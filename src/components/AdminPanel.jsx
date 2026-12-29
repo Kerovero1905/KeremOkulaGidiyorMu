@@ -101,6 +101,18 @@ function DayRow({ d, onChanged }) {
     }
   }
 
+  async function remove() {
+    const extra = d.result ? 'Bakiyeler değişmeyecek.' : 'Sonuç girilmediği için jetonlar iade edilecek.'
+    if (!window.confirm(`${formatDay(d.day)} kaydı silinecek. ${extra} Geri alınamaz. Emin misin?`)) return
+    setError('')
+    try {
+      await api.deleteDay(d.day)
+      onChanged()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   async function toggleOpen() {
     try {
       await api.upsertDay({ day: d.day, go: d.go_odds, stay: d.stay_odds, open: !d.is_open, note: d.note })
@@ -134,6 +146,11 @@ function DayRow({ d, onChanged }) {
             Gitmedi
           </button>
         </div>
+      )}
+      {d.day < todayIstanbul() && (
+        <button className="btn small" onClick={remove}>
+          Sil
+        </button>
       )}
     </li>
   )

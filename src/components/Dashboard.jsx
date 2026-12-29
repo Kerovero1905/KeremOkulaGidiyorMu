@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import useSWR from 'swr'
 import { api, formatCoins, formatDay } from '../lib/api.js'
 
 const CHOICE_LABEL = { gidecek: 'Gidecek', gitmeyecek: 'Gitmeyecek' }
@@ -114,11 +115,71 @@ function TodayCard({ today, myBet, balance, refresh }) {
   )
 }
 
+function DayBets({ day }) {
+  const { data: bets, error } = useSWR(['day-bets', day], () => api.dayBets(day), { refreshInterval: 15000 })
+
+  if (error) return <p className="alert">{error.message}</p>
+  if (!bets) return <p className="muted">Yükleniyor...</p>
+  if (bets.length === 0) return <p className="muted">Bu güne bahis yapılmadı.</p>
+
+  return (
+    <ul className="list">
+      {bets.map((b) => (
+        <li key={b.username} className="list-row">
+          <span className="grow">{b.username}</span>
+          <span className="muted small">
+            {CHOICE_LABEL[b.choice]} · {formatCoins(b.amount)} jeton ×{Number(b.odds).toFixed(2)}
+          </span>
+          <strong className={b.payout == null ? '' : b.payout > 0 ? 'win' : 'lose'}>
+            {b.payout == null ? 'bekliyor' : b.payout > 0 ? `+${formatCoins(b.payout)}` : `-${formatCoins(b.amount)}`}
+          </strong>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Stats({ days }) {
+  const total = days.length
+  const went = days.filter((d) => d.result === 'gitti').length
+  const last = days[0]?.result
+  const firstOther = days.findIndex((d) => d.result !== last)
+  const streak = firstOther === -1 ? total : firstOther
+
+  return (
+    <section className="card wide">
+      <h2 className="h3">Kerem istatistikleri</h2>
+      <dl className="stats">
+        <div>
+          <dt>Gitti</dt>
+          <dd>{went} gün</dd>
+        </div>
+        <div>
+          <dt>Gitmedi</dt>
+          <dd>{total - went} gün</dd>
+        </div>
+        <div>
+          <dt>Gitme yüzdesi</dt>
+          <dd>{total ? `%${Math.round((went / total) * 100)}` : '-'}</dd>
+        </div>
+      </dl>
+      {total > 0 && (
+        <p className="muted">
+          Son seri: {streak} kayıtlı gündür {last === 'gitti' ? 'gidiyor' : 'gitmiyor'}.
+        </p>
+      )}
+    </section>
+  )
+}
+
 export default function Dashboard({ data, refresh }) {
-  const { me, today, my_bet_today, my_bets, history, leaderboard } = data
+  const { me, today, my_bet_today, my_bets, leaderboard } = data
+  const [openDay, setOpenDay] = useState(null)
+  const { data: allDays } = useSWR('history', () => api.history(), { refreshInterval: 15000 })
+  const pastDays = allDays ?? []
+  const wentCount = pastDays.filter((h) => h.result === 'gitti').length
   const settled = my_bets.filter((b) => b.payout != null)
   const won = settled.filter((b) => b.payout > 0).length
-  const wentCount = history.filter((h) => h.result === 'gitti').length
 
   return (
     <div className="grid">
@@ -136,12 +197,19 @@ export default function Dashboard({ data, refresh }) {
           </div>
           <div>
             <dt>Kerem gitti</dt>
-            <dd>{history.length ? `${wentCount}/${history.length}` : '-'}</dd>
+            <dd>{pastDays.length ? `${wentCount}/${pastDays.length}` : '-'}</dd>
           </div>
         </dl>
       </section>
 
       <TodayCard today={today} myBet={my_bet_today} balance={me.balance} refresh={refresh} />
+
+      {today && (
+        <section className="card wide">
+          <h2 className="h3">Bugün kim ne oynadı?</h2>
+          <DayBets day={today.day} />
+        </section>
+      )}
 
       <section className="card">
         <h2 className="h3">Sıralama</h2>
@@ -180,22 +248,37 @@ export default function Dashboard({ data, refresh }) {
         )}
       </section>
 
+      <Stats days={pastDays} />
+
       <section className="card wide">
         <h2 className="h3">Geçmiş günler</h2>
-        {history.length === 0 ? (
+        <p className="muted small">Kimin ne oynadığını görmek için bir güne bas.</p>
+        {pastDays.length === 0 ? (
           <p className="muted">Henüz sonuçlanmış gün yok.</p>
         ) : (
           <div className="history">
-            {history.map((h) => (
-              <div key={h.day} className={h.result === 'gitti' ? 'chip went' : 'chip stayed'}>
+            {pastDays.map((h) => (
+              <button
+                key={h.day}
+                type="button"
+                className={`chip chip-button ${h.result === 'gitti' ? 'went' : 'stayed'}${openDay === h.day ? ' open' : ''}`}
+                onClick={() => setOpenDay(openDay === h.day ? null : h.day)}
+                aria-expanded={openDay === h.day}
+              >
                 <span className="small">{formatDay(h.day)}</span>
                 <strong>{RESULT_LABEL[h.result]}</strong>
                 <span className="small muted">
                   {Number(h.go_odds).toFixed(2)} / {Number(h.stay_odds).toFixed(2)}
                 </span>
-              </div>
+              </button>
             ))}
           </div>
+        )}
+        {openDay && pastDays.some((h) => h.day === openDay) && (
+          <>
+            <h3 className="h3">{formatDay(openDay)}</h3>
+            <DayBets day={openDay} />
+          </>
         )}
       </section>
     </div>
